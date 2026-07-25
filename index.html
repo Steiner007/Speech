@@ -21,6 +21,28 @@ input[type=range]{accent-color:#4f6df5}
 button{font-family:'Inter',sans-serif}
 button:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid #4f6df5;outline-offset:2px}
 select,input,textarea{font-family:'Inter',sans-serif}
+*{-webkit-tap-highlight-color:transparent}
+@media (max-width:680px){
+  .hdr{padding:10px 12px !important; gap:8px !important}
+  .hdr-sub{display:none}
+  .hdr-title{font-size:15px !important}
+  .hdr-logo{width:34px !important; height:34px !important; font-size:16px !important}
+  .hdr-nav{order:5; width:100%; margin-left:0 !important}
+  .hdr-nav button{flex:1; justify-content:center !important; padding:9px 4px !important; font-size:12px !important; gap:5px !important}
+  .audio-box{padding:6px 8px !important; margin-left:auto}
+  .audio-box select{max-width:150px}
+  .gen-btn{padding:9px 12px !important; font-size:12px !important}
+  input,select,textarea{font-size:16px !important} /* stops iOS focus zoom */
+  main{padding-left:13px !important; padding-right:13px !important}
+  .transport{position:fixed !important; left:8px !important; right:8px !important; bottom:8px !important; top:auto !important; box-shadow:0 10px 34px rgba(0,0,0,.65) !important; padding:10px 10px !important}
+  .transport .primary-play{min-width:0 !important; flex:1}
+  .player-main{padding-bottom:170px !important}
+  .np-card{padding:15px !important}
+  .np-quote{font-size:15px !important; padding:12px 14px !important}
+  .np-avatar{width:56px !important; height:56px !important; font-size:27px !important; border-radius:14px !important}
+  .title-card{padding:14px 15px !important}
+  .timeline-scroll{max-height:none !important; overflow-y:visible !important}
+}
 </style>
 <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
 <script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
@@ -403,9 +425,9 @@ function synthFallback(ctx, text, pitch, rate, onEnd) {
 /* ================= APP ================= */
 function App() {
   const [view, setView] = useState("input");
-  const [rawText, setRawText] = useState(PRESETS[0].text);
-  const [title, setTitle] = useState(PRESETS[0].title);
-  const [tagline, setTagline] = useState(PRESETS[0].tagline);
+  const [rawText, setRawText] = useState("");
+  const [title, setTitle] = useState("");
+  const [tagline, setTagline] = useState("");
   const [script, setScript] = useState(null);
   const [showGen, setShowGen] = useState(false);
   const [engine, setEngine] = useState("kokoro");
@@ -419,9 +441,10 @@ function App() {
 
   const goTo = (target) => {
     if (target === "input") { setView("input"); return; }
+    if (!rawText.trim()) { notify("Paste a script or story first, or tap a preset ✍️"); return; }
     let s = script;
     if (!s || s.__source !== rawText) {
-      s = parseScript(rawText, title);
+      s = parseScript(rawText, title || "My Performance");
       s.summary = tagline;
       s.__source = rawText;
       if (s.characters.length === 0) { notify("No characters found — use NAME: dialogue format"); return; }
@@ -511,16 +534,16 @@ function KokoroStatusBar({ kokoro, engine }) {
 function Header({ view, goTo, engine, setEngine, openGen, kokoro }) {
   const tabs = [["input", "📄", "Input Script"], ["profiles", "🎛", "Voice Profiles"], ["player", "▶", "Theatre Player"]];
   return (
-    <header style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 20px", borderBottom: `1px solid ${C.line}`, background: "#070910", flexWrap: "wrap", position: "sticky", top: 0, zIndex: 40 }}>
+    <header className="hdr" style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 20px", borderBottom: `1px solid ${C.line}`, background: "#070910", flexWrap: "wrap", position: "sticky", top: 0, zIndex: 40 }}>
       <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
-        <div style={{ width: 40, height: 40, borderRadius: 12, display: "grid", placeItems: "center", fontSize: 19, background: `linear-gradient(135deg, ${C.blue}, ${C.pink})` }}>🎙</div>
+        <div className="hdr-logo" style={{ width: 40, height: 40, borderRadius: 12, display: "grid", placeItems: "center", fontSize: 19, background: `linear-gradient(135deg, ${C.blue}, ${C.pink})` }}>🎙</div>
         <div>
-          <div style={{ fontWeight: 800, fontSize: 17, letterSpacing: -0.3 }}>Character Voice Reader</div>
-          <div style={{ fontSize: 11, color: C.dim }}>AI Multi-Character Voice &amp; Personality Theatre</div>
+          <div className="hdr-title" style={{ fontWeight: 800, fontSize: 17, letterSpacing: -0.3 }}>Character Voice Reader</div>
+          <div className="hdr-sub" style={{ fontSize: 11, color: C.dim }}>AI Multi-Character Voice &amp; Personality Theatre</div>
         </div>
       </div>
 
-      <nav style={{ display: "flex", gap: 4, background: C.card, border: `1px solid ${C.line}`, borderRadius: 12, padding: 4, marginLeft: "auto" }}>
+      <nav className="hdr-nav" style={{ display: "flex", gap: 4, background: C.card, border: `1px solid ${C.line}`, borderRadius: 12, padding: 4, marginLeft: "auto" }}>
         {tabs.map(([k, ic, label]) => {
           const active = view === k;
           return (
@@ -536,8 +559,8 @@ function Header({ view, goTo, engine, setEngine, openGen, kokoro }) {
         })}
       </nav>
 
-      <div style={{ display: "flex", alignItems: "center", gap: 8, background: C.card, border: `1px solid ${C.line}`, borderRadius: 12, padding: "7px 12px" }}>
-        <span style={{ fontSize: 12, color: C.dim }}>🔊 Audio:</span>
+      <div className="audio-box" style={{ display: "flex", alignItems: "center", gap: 8, background: C.card, border: `1px solid ${C.line}`, borderRadius: 12, padding: "7px 12px" }}>
+        <span style={{ fontSize: 12, color: C.dim }}>🔊</span>
         <select value={engine} onChange={(e) => { setEngine(e.target.value); if (e.target.value === "kokoro" && kokoro.status === "idle") window.__loadKokoro(); }}
           style={{ background: "transparent", color: C.ink, border: "none", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
           <option value="kokoro" style={{ background: C.card }}>AI Neural Voices (HQ) {kokoro.status === "ready" ? "✓" : ""}</option>
@@ -547,7 +570,7 @@ function Header({ view, goTo, engine, setEngine, openGen, kokoro }) {
       </div>
 
       <button onClick={openGen}
-        style={{ border: "none", cursor: "pointer", color: "#fff", fontWeight: 700, fontSize: 13, borderRadius: 12, padding: "11px 18px", background: `linear-gradient(135deg, ${C.blue}, ${C.pink})`, boxShadow: "0 4px 18px rgba(224,64,154,.35)" }}>
+        className="gen-btn" style={{ border: "none", cursor: "pointer", color: "#fff", fontWeight: 700, fontSize: 13, borderRadius: 12, padding: "11px 18px", background: `linear-gradient(135deg, ${C.blue}, ${C.pink})`, boxShadow: "0 4px 18px rgba(224,64,154,.35)" }}>
         ✨ AI Generator
       </button>
     </header>
@@ -575,7 +598,7 @@ function InputView({ rawText, setRawText, title, setTitle, loadPreset, goTo, ope
         <div style={{ fontSize: 12, letterSpacing: 1.5, color: C.dim, fontWeight: 700 }}>🎟 TRY A PRESET SCRIPT</div>
         <div style={{ fontSize: 12, color: "#5c6380" }}>Click to instantly load and assign voices</div>
       </div>
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 14, marginBottom: 26 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 230px), 1fr))", gap: 14, marginBottom: 26 }}>
         {PRESETS.map((p) => (
           <button key={p.id} onClick={() => loadPreset(p)} className="card tl"
             style={{ textAlign: "left", padding: "16px 16px 14px", cursor: "pointer", color: C.ink, position: "relative" }}
@@ -724,6 +747,7 @@ function ProfilesView({ script, voices, updateChar, goTo, engine, kokoro }) {
   const previewCancel = useRef(null);
 
   const preview = async (c) => {
+    unlockAudioEl();
     if (previewCancel.current) previewCancel.current();
     const text = `Hello, I'm ${c.name}. This is how I sound.`;
     if (engine === "kokoro" && kokoro.status === "ready") {
@@ -756,7 +780,7 @@ function ProfilesView({ script, voices, updateChar, goTo, engine, kokoro }) {
           : "Using device speech voices. Switch Audio to AI Neural Voices (HQ) in the top bar for realistic narrator voices."}
       </p>
 
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(330px, 1fr))", gap: 16 }}>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(min(100%, 330px), 1fr))", gap: 16 }}>
         {script.characters.map((c) => (
           <div key={c.id} className="card" style={{ padding: 18, borderTop: `3px solid ${c.color}` }}>
             <div style={{ display: "flex", alignItems: "center", gap: 11, marginBottom: 13 }}>
@@ -842,20 +866,56 @@ function getCtx() {
   if (sharedCtx && sharedCtx.state === "suspended") sharedCtx.resume();
   return sharedCtx;
 }
+
+// Media-element playback: unlike WebAudio, an <audio> element is NOT muted by the
+// iPhone silent switch, and keeps playing when the screen locks or you switch apps.
+let sharedAudioEl = null;
+const SILENT_WAV = "data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=";
+function getAudioEl() {
+  if (!sharedAudioEl) {
+    sharedAudioEl = new Audio();
+    sharedAudioEl.preload = "auto";
+    sharedAudioEl.setAttribute("playsinline", "");
+  }
+  return sharedAudioEl;
+}
+// Must be called inside a tap/click handler once, so later programmatic plays are allowed
+function unlockAudioEl() {
+  const el = getAudioEl();
+  if (el.__unlocked) return;
+  el.src = SILENT_WAV;
+  const p = el.play();
+  if (p && p.then) p.then(() => { el.pause(); el.__unlocked = true; }).catch(() => {});
+}
+function floatToWavBlob(data, sr) {
+  const f = data instanceof Float32Array ? data : Float32Array.from(data);
+  const buf = new ArrayBuffer(44 + f.length * 2);
+  const v = new DataView(buf);
+  const ws = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  ws(0, "RIFF"); v.setUint32(4, 36 + f.length * 2, true); ws(8, "WAVE");
+  ws(12, "fmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  ws(36, "data"); v.setUint32(40, f.length * 2, true);
+  let off = 44;
+  for (let i = 0; i < f.length; i++, off += 2) {
+    const s = Math.max(-1, Math.min(1, f[i]));
+    v.setInt16(off, s < 0 ? s * 0x8000 : s * 0x7FFF, true);
+  }
+  return new Blob([buf], { type: "audio/wav" });
+}
 function playRawAudio(raw, onEnd) {
-  const ctx = getCtx();
-  if (!ctx) { if (onEnd) onEnd(); return () => {}; }
-  const data = raw.audio;                // Float32Array
-  const sr = raw.sampling_rate || 24000;
-  const buf = ctx.createBuffer(1, data.length, sr);
-  buf.copyToChannel(data instanceof Float32Array ? data : Float32Array.from(data), 0);
-  const src = ctx.createBufferSource();
-  src.buffer = buf;
-  src.connect(ctx.destination);
-  let done = false;
-  src.onended = () => { if (!done) { done = true; if (onEnd) onEnd(); } };
-  src.start();
-  return () => { done = true; try { src.stop(); } catch (e) {} };
+  try {
+    const el = getAudioEl();
+    const url = URL.createObjectURL(floatToWavBlob(raw.audio, raw.sampling_rate || 24000));
+    let done = false;
+    const finish = () => { if (done) return; done = true; URL.revokeObjectURL(url); if (onEnd) onEnd(); };
+    el.onended = finish;
+    el.onerror = finish;
+    el.src = url;
+    const p = el.play();
+    if (p && p.catch) p.catch(() => finish());
+    return () => { done = true; el.onended = null; el.onerror = null; try { el.pause(); } catch (e) {} URL.revokeObjectURL(url); };
+  } catch (e) { if (onEnd) onEnd(); return () => {}; }
 }
 
 /* ---------------- Theatre Player ---------------- */
@@ -972,6 +1032,9 @@ function PlayerView({ script, voices, engine, goTo, notify, kokoro }) {
         .then((audio) => {
           if (token !== genTokenRef.current) return;   // superseded by jump/stop
           setGenerating(false);
+          if ("mediaSession" in navigator) {
+            try { navigator.mediaSession.metadata = new MediaMetadata({ title: script.title, artist: c.name, album: "Character Voice Reader" }); } catch (e) {}
+          }
           cancelRef.current = playRawAudio(audio, advance);
           pregen(i, rateRef.current);
         })
@@ -988,7 +1051,7 @@ function PlayerView({ script, voices, engine, goTo, notify, kokoro }) {
     }
   }, [engine, voices, lines, stopAll, kokoro.status]);
 
-  const playFull = () => { getCtx(); playingRef.current = true; setPlaying(true); speakLine(idxRef.current); };
+  const playFull = () => { getCtx(); unlockAudioEl(); playingRef.current = true; setPlaying(true); speakLine(idxRef.current); };
   const pause = () => { setPlaying(false); playingRef.current = false; stopAll(); };
   const restart = () => { pause(); setIdx(0); const n = lineRefs.current[lines[0]?.id]; if (n) n.scrollIntoView({ behavior: "smooth", block: "center" }); };
   const step = (d) => {
@@ -996,8 +1059,8 @@ function PlayerView({ script, voices, engine, goTo, notify, kokoro }) {
     if (playingRef.current) speakLine(n);
     else { setIdx(n); if (autoScrollRef.current) { const node = lineRefs.current[lines[n].id]; if (node) node.scrollIntoView({ behavior: "smooth", block: "center" }); } }
   };
-  const playOne = (i) => { getCtx(); playingRef.current = true; setPlaying(true); speakLine(i, true); };
-  const jump = (i) => { getCtx(); if (playingRef.current) speakLine(i); else playOne(i); };
+  const playOne = (i) => { getCtx(); unlockAudioEl(); playingRef.current = true; setPlaying(true); speakLine(i, true); };
+  const jump = (i) => { getCtx(); unlockAudioEl(); if (playingRef.current) speakLine(i); else playOne(i); };
 
   const copyScript = () => {
     const txt = lines.map((l) => l.characterId === "__stage__" ? `[${l.text}]` : `${l.characterName.toUpperCase()}: ${l.emotion ? `(${l.emotion}) ` : ""}${l.text}`).join("\n\n");
@@ -1011,8 +1074,8 @@ function PlayerView({ script, voices, engine, goTo, notify, kokoro }) {
   const spokenCount = lines.filter((l) => l.characterId !== "__stage__").length;
 
   return (
-    <main style={{ maxWidth: 1140, margin: "0 auto", padding: "22px 20px 60px" }}>
-      <div className="card" style={{ padding: "18px 22px", marginBottom: 16 }}>
+    <main className="player-main" style={{ maxWidth: 1140, margin: "0 auto", padding: "22px 20px 60px" }}>
+      <div className="card title-card" style={{ padding: "18px 22px", marginBottom: 16 }}>
         <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
           <span style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 1.5, color: "#aab4ff", background: "#1a2040", borderRadius: 6, padding: "4px 10px" }}>THEATRE PERFORMANCE</span>
           <span style={{ fontSize: 12.5, color: C.dim }}>{spokenCount} Lines · {script.characters.length} Cast Members</span>
@@ -1025,7 +1088,7 @@ function PlayerView({ script, voices, engine, goTo, notify, kokoro }) {
         {script.summary && <p style={{ fontSize: 13.5, color: C.dim, margin: 0, maxWidth: 680, lineHeight: 1.55 }}>{script.summary}</p>}
       </div>
 
-      <div className="card" style={{
+      <div className="card np-card" style={{
         padding: 22, marginBottom: 16,
         border: `2px solid ${playing && curChar ? curChar.color : C.line}`,
         boxShadow: playing && curChar ? `0 0 44px -10px ${curChar.color}88` : "none",
@@ -1034,7 +1097,7 @@ function PlayerView({ script, voices, engine, goTo, notify, kokoro }) {
         {curChar ? (
           <>
             <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
-              <div style={{ width: 74, height: 74, borderRadius: 18, display: "grid", placeItems: "center", fontSize: 36, background: C.card2, border: `2px solid ${curChar.color}` }}>
+              <div className="np-avatar" style={{ width: 74, height: 74, borderRadius: 18, display: "grid", placeItems: "center", fontSize: 36, background: C.card2, border: `2px solid ${curChar.color}` }}>
                 {curChar.avatar}
               </div>
               <div style={{ minWidth: 0 }}>
@@ -1066,7 +1129,7 @@ function PlayerView({ script, voices, engine, goTo, notify, kokoro }) {
                 )}
               </div>
             </div>
-            <div style={{ marginTop: 16, background: "#0a0d18", border: `1px solid ${C.line}`, borderRadius: 12, padding: "16px 20px", fontSize: cur.isNarration ? 15.5 : 17, fontStyle: "italic", lineHeight: 1.6, color: cur.isNarration ? "#c9cde0" : C.ink }}>
+            <div className="np-quote" style={{ marginTop: 16, background: "#0a0d18", border: `1px solid ${C.line}`, borderRadius: 12, padding: "16px 20px", fontSize: cur.isNarration ? 15.5 : 17, WebkitFontSmoothing: "antialiased", fontStyle: "italic", lineHeight: 1.6, color: cur.isNarration ? "#c9cde0" : C.ink }}>
               {cur.isNarration ? cur.text : `"${cur.text}"`}
             </div>
           </>
@@ -1081,12 +1144,12 @@ function PlayerView({ script, voices, engine, goTo, notify, kokoro }) {
         )}
       </div>
 
-      <div className="card" style={{ padding: "12px 16px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", position: "sticky", top: 72, zIndex: 30, background: "rgba(13,16,32,.94)", backdropFilter: "blur(8px)" }}>
+      <div className="card transport" style={{ padding: "12px 16px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", position: "sticky", top: 72, zIndex: 30, background: "rgba(13,16,32,.94)", backdropFilter: "blur(8px)" }}>
         <button onClick={restart} style={roundBtn} title="Restart scene" aria-label="Restart">↺</button>
         <button onClick={() => step(-1)} style={roundBtn} title="Previous line" aria-label="Previous line">⏮</button>
         {playing
-          ? <button onClick={pause} style={{ ...primaryBtn, minWidth: 168 }}>⏸ Pause</button>
-          : <button onClick={playFull} style={{ ...primaryBtn, minWidth: 168 }}>▶ Play Full Scene</button>}
+          ? <button className="primary-play" onClick={pause} style={{ ...primaryBtn, minWidth: 168 }}>⏸ Pause</button>
+          : <button className="primary-play" onClick={playFull} style={{ ...primaryBtn, minWidth: 168 }}>▶ Play Full Scene</button>}
         <button onClick={() => step(1)} style={roundBtn} title="Next line" aria-label="Next line">⏭</button>
 
         <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
@@ -1112,7 +1175,7 @@ function PlayerView({ script, voices, engine, goTo, notify, kokoro }) {
           <div style={{ fontWeight: 800, fontSize: 14.5 }}>⚡ Script Timeline ({lines.length} Lines)</div>
           <div style={{ fontSize: 12, color: "#5c6380" }}>Click any line to play directly</div>
         </div>
-        <div style={{ display: "grid", gap: 8, maxHeight: "56vh", overflowY: "auto", paddingRight: 4 }}>
+        <div className="timeline-scroll" style={{ display: "grid", gap: 8, maxHeight: "56vh", overflowY: "auto", paddingRight: 4 }}>
           {lines.map((l, i) => {
             const c = charOf(l);
             const active = i === idx;
