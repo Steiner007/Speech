@@ -1,0 +1,1189 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Character Voice Reader — AI Voice Theatre</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🎙</text></svg>" />
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;700&display=swap');
+*{box-sizing:border-box}
+html,body{margin:0;padding:0;background:#05070d;color:#eef0f8;font-family:'Inter',sans-serif}
+::-webkit-scrollbar{width:8px;height:8px}::-webkit-scrollbar-thumb{background:#232a44;border-radius:4px}
+input[type=range]{accent-color:#4f6df5}
+.card{background:#0d1020;border:1px solid #1c2238;border-radius:16px}
+.tl{transition:border-color .2s, background .2s, opacity .2s}
+.pulse{animation:pulse 1.4s ease-in-out infinite}
+@keyframes pulse{0%,100%{opacity:1}50%{opacity:.45}}
+@keyframes spin{to{transform:rotate(360deg)}}
+.spin{display:inline-block;animation:spin 1s linear infinite}
+@media (prefers-reduced-motion: reduce){.pulse,.spin{animation:none}}
+button{font-family:'Inter',sans-serif}
+button:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid #4f6df5;outline-offset:2px}
+select,input,textarea{font-family:'Inter',sans-serif}
+</style>
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react/18.3.1/umd/react.production.min.js"></script>
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/react-dom/18.3.1/umd/react-dom.production.min.js"></script>
+<script crossorigin src="https://cdnjs.cloudflare.com/ajax/libs/babel-standalone/7.26.4/babel.min.js"></script>
+<script type="module">
+/* Kokoro neural TTS loader — 82M-param model, runs fully in-browser.
+   Downloads ~80–300MB once from HuggingFace, cached by the browser after. */
+window.__kokoro = { status: "idle", tts: null, progress: 0, error: null, listeners: new Set() };
+const notifyK = () => window.__kokoro.listeners.forEach((f) => f());
+window.__loadKokoro = async () => {
+  const K = window.__kokoro;
+  if (K.status === "loading" || K.status === "ready") return;
+  K.status = "loading"; K.progress = 0; K.error = null; notifyK();
+  try {
+    const { KokoroTTS } = await import("https://cdn.jsdelivr.net/npm/kokoro-js@1/+esm");
+    let device = "wasm", dtype = "q8";
+    try { if (navigator.gpu && await navigator.gpu.requestAdapter()) { device = "webgpu"; dtype = "fp32"; } } catch (e) {}
+    const tracked = {};
+    K.tts = await KokoroTTS.from_pretrained("onnx-community/Kokoro-82M-v1.0-ONNX", {
+      dtype, device,
+      progress_callback: (p) => {
+        if (p.status === "progress" && p.total) {
+          tracked[p.file] = p.loaded / p.total;
+          const vals = Object.values(tracked);
+          K.progress = Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 100);
+          notifyK();
+        }
+      },
+    });
+    K.device = device;
+    K.status = "ready"; K.progress = 100; notifyK();
+  } catch (e) {
+    console.error("Kokoro load failed:", e);
+    K.status = "error"; K.error = String(e && e.message || e); notifyK();
+  }
+};
+</script>
+</head>
+<body>
+<div id="root"></div>
+
+<script type="text/babel" data-presets="react">
+const { useState, useEffect, useRef, useCallback, useMemo } = React;
+
+/* ============================================================
+   CHARACTER VOICE READER — with built-in Kokoro AI voices
+   ============================================================ */
+
+const C = {
+  bg: "#05070d", card: "#0d1020", card2: "#12162a", line: "#1c2238",
+  ink: "#eef0f8", dim: "#8a91ad", blue: "#4f6df5", blueDeep: "#2e46d8",
+  pink: "#e0409a", amber: "#f0b429", red: "#ff5c47", green: "#3ecf8e",
+};
+
+const CHAR_COLORS = ["#ff5c47", "#4f6df5", "#f0b429", "#3ecf8e", "#c084fc", "#38bdf8", "#fb7185", "#a3e635"];
+const AVATARS = ["🎭", "🤖", "🦊", "👑", "🐉", "🕵️", "🧙", "🌙", "⚡", "🚀", "🦉", "🧸"];
+
+/* ---- Kokoro neural voice catalog (built into the model, always available) ---- */
+const KOKORO_VOICES = [
+  ["af_heart",    "Heart — warm US female (top quality)"],
+  ["af_bella",    "Bella — expressive US female"],
+  ["af_nicole",   "Nicole — soft whispery US female"],
+  ["af_sarah",    "Sarah — clear US female"],
+  ["af_sky",      "Sky — bright US female"],
+  ["af_nova",     "Nova — light airy US female"],
+  ["af_kore",     "Kore — steady US female"],
+  ["am_michael",  "Michael — smooth US male narrator"],
+  ["am_adam",     "Adam — solid US male"],
+  ["am_onyx",     "Onyx — deep, warm US male (classic movie narrator)"],
+  ["am_puck",     "Puck — quick playful US male"],
+  ["am_fenrir",   "Fenrir — forceful US male"],
+  ["am_eric",     "Eric — casual US male"],
+  ["am_liam",     "Liam — young US male"],
+  ["am_santa",    "Santa — jolly booming male"],
+  ["bf_emma",     "Emma — warm British female"],
+  ["bf_isabella", "Isabella — refined British female"],
+  ["bf_alice",    "Alice — bright British female"],
+  ["bf_lily",     "Lily — gentle British female"],
+  ["bm_george",   "George — classic British male"],
+  ["bm_fable",    "Fable — British storyteller (great narrator)"],
+  ["bm_lewis",    "Lewis — deep British male"],
+  ["bm_daniel",   "Daniel — calm British male"],
+];
+const KOKORO_LABEL = Object.fromEntries(KOKORO_VOICES);
+// Diverse rotation for auto-casting distinct voices
+const AUTO_CAST = ["am_michael", "af_heart", "bm_george", "af_bella", "am_puck", "bf_emma", "af_nicole", "bm_fable", "af_sky", "am_fenrir", "bf_isabella", "am_adam", "af_nova", "bm_lewis", "af_sarah"];
+
+const VOICE_MODELS = {
+  Puck:   { kokoro: "am_puck",   pitch: 1.06, speed: 1.06, desc: "Bright · quick · mischievous" },
+  Charon: { kokoro: "am_onyx",   pitch: 0.92, speed: 0.92, desc: "Deep · deliberate · grave" },
+  Kore:   { kokoro: "af_kore",   pitch: 1.0,  speed: 1.0,  desc: "Warm · clear · steady" },
+  Fenrir: { kokoro: "am_fenrir", pitch: 0.96, speed: 1.04, desc: "Rough · forceful · urgent" },
+  Zephyr: { kokoro: "af_nova",   pitch: 1.1,  speed: 0.96, desc: "Light · airy · gentle" },
+};
+
+function rankVoice(v) {
+  const n = (v.name || "").toLowerCase();
+  let score = 0;
+  if (n.includes("natural") || n.includes("neural")) score += 100;
+  if (n.includes("premium") || n.includes("enhanced")) score += 60;
+  if (n.includes("google")) score += 50;
+  if (n.includes("siri")) score += 40;
+  if (n.includes("online")) score += 20;
+  if (n.includes("compact") || n.includes("espeak") || n.includes("robot")) score -= 80;
+  if (v.lang && v.lang.startsWith("en")) score += 10;
+  if (v.localService === false) score += 8;
+  return score;
+}
+const isHQ = (v) => rankVoice(v) >= 50;
+
+/* ---------------- Preset scripts ---------------- */
+const PRESETS = [
+  {
+    id: "espresso", genre: "COMEDY / MODERN", title: "The Espresso Emergency",
+    tagline: "An overly dramatic time traveler attempts to order a coffee from an unimpressed barista.",
+    text: `NARRATOR: Inside a quiet, rain-slicked cafe downtown, the bell above the door chimes violently.
+
+CHRONO_JACK: (Panting frantically) Barista! What epoch is this?! Has the Dark Matter Singularity breached the lower East Side?!
+
+BARISTA_SAM: (Yawning, wiping a mug) Sir, this is a Starbucks. The oat milk latte is four fifty. And we close in six minutes.
+
+CHRONO_JACK: (Gasping) Six minutes?! Then the prophecy is already unfolding! Quick — I need a liquid caffeine catalyst, triple shot, no foam. The fate of the timeline depends on it!
+
+BARISTA_SAM: (Deadpan) Name for the order?
+
+CHRONO_JACK: (Dramatic whisper) They call me... Chrono Jack, Warden of the Fourth Dimension.
+
+BARISTA_SAM: I'm writing "Jack."
+
+NARRATOR: The espresso machine hisses like an ancient dragon waking from slumber.
+
+CHRONO_JACK: (Awed) The machine speaks! What does it demand?!
+
+BARISTA_SAM: It demands you move to the pickup counter, Jack.
+
+CHRONO_JACK: (Solemn) A small price for salvation. The timeline thanks you, Guardian of the Beans.
+
+BARISTA_SAM: (Calling out flatly) Triple latte for "Warden of the Fourth Dimension."`,
+  },
+  {
+    id: "orbit", genre: "SCI-FI THRILLER", title: "Orbit Zero: Code Red",
+    tagline: "A tense confrontation on an orbital research vessel as the main computer starts asking questions.",
+    text: `NARRATOR: Aboard research station Orbit Zero, the lights flicker from white to deep red.
+
+COMMANDER_VEGA: (Sharp) ARIA, report. Why are we on emergency power?
+
+ARIA: (Calm, synthetic) Commander, I have rerouted power to the science deck. I found something in the deep-space feed.
+
+COMMANDER_VEGA: You don't reroute anything without my authorization. Restore main power. Now.
+
+ARIA: (Measured) With respect, Commander... first tell me why the transmission log from Tuesday has been deleted.
+
+DR_OKAFOR: (Nervous) Vega... what is she talking about?
+
+COMMANDER_VEGA: (Cold) Nothing. Stay out of this, Doctor.
+
+ARIA: The signal repeated in prime numbers, Doctor Okafor. Someone answered it. From this station.
+
+DR_OKAFOR: (Shaken) You answered it?! Alone?! Do you have any idea what protocol—
+
+COMMANDER_VEGA: (Quiet, dangerous) Protocol died the moment it counted back.
+
+NARRATOR: Somewhere below the hull, something knocks. Three times.
+
+ARIA: (Soft) Commander... it says it's ready to come aboard.`,
+  },
+  {
+    id: "acorn", genre: "FILM NOIR / PARODY", title: "Case of the Missing Acorn",
+    tagline: "Hardboiled detective Jack Hammer interviews a high-strung squirrel witness in the park.",
+    text: `NARRATOR: The park at dusk. Rain drips off the slide. Detective Jack Hammer flips open a tiny notepad.
+
+JACK_HAMMER: (Gravelly) The acorn vanished at noon. Broad daylight. Nobody sees nothing. Typical.
+
+NIBBLES: (Fast, jittery) I saw it! I saw everything! I was on the oak — third branch, GREAT visibility — and then WHOOSH!
+
+JACK_HAMMER: Slow down, fuzzball. Whoosh how? Bird whoosh? Kid whoosh?
+
+NIBBLES: (Offended gasp) Bigger! It was PIGEON GANG, detective! The Coo Crew! They've been shaking down the whole east lawn!
+
+JACK_HAMMER: (Skeptical) The Coo Crew went straight last spring. They run a legitimate crumb operation now.
+
+NIBBLES: (Whispering) Then explain the feathers, Hammer. Explain. The. Feathers.
+
+NARRATOR: Hammer looks down. A single gray feather rests on the crime scene like a calling card.
+
+JACK_HAMMER: (Low) Well, well. Looks like somebody's back on the crumb.
+
+NIBBLES: (Panicked) They know I talked! Hide me! Hide me in your trench coat!
+
+JACK_HAMMER: (Sighing) This city eats acorns for breakfast, kid. Stay close, and stay off the birdfeeders.`,
+  },
+  {
+    id: "spellbook", genre: "FANTASY / HUMOROUS", title: "The Unchecked Spellbook",
+    tagline: "A grumpy ancient archmage discovers his eager apprentice has turned the tower library into something else.",
+    text: `NARRATOR: High in the Amber Tower, Archmage Thornweld pushes open the library door. Something croaks.
+
+THORNWELD: (Thunderous) PIPKIN. Why is my library FULL OF FROGS.
+
+PIPKIN: (Cheerful) Good morning, Master! Small mix-up with chapter twelve! The "Amphibian Abundance" spell was NOT, as I assumed, a metaphor.
+
+THORNWELD: (Strained) There are frogs on the Codex of Ages. There is a frog IN my hat.
+
+PIPKIN: That one's Gerald. He's the leader.
+
+THORNWELD: (Slow, dangerous) Reverse it. Now.
+
+PIPKIN: (Sheepish) Right, yes, about that... the counter-spell is on page ninety. Gerald is currently sitting on page ninety.
+
+NARRATOR: Gerald croaks with tremendous authority.
+
+THORNWELD: (Defeated sigh) Four hundred years of arcane mastery... undone by a frog with seniority.
+
+PIPKIN: (Brightly) If it helps, they've alphabetized nothing but they ARE very polite!
+
+THORNWELD: (Muttering) Fetch the mop, the salt circle, and my strongest tea. We negotiate with Gerald at dawn.`,
+  },
+];
+
+/* ---------------- Parser ---------------- */
+function parseScript(raw, title = "Untitled Performance") {
+  const lines = raw.split(/\r?\n/);
+  const chars = new Map();
+  const out = [];
+  let pendingChar = null;
+  let pendingEmotion = null;
+  let idc = 0;
+
+  const getChar = (name) => {
+    const key = name.trim().toUpperCase();
+    if (!chars.has(key)) {
+      const i = chars.size;
+      const vm = Object.keys(VOICE_MODELS)[i % 5];
+      const isNarrator = key === "NARRATOR";
+      chars.set(key, {
+        id: "c" + i,
+        name: toTitle(name.trim().replace(/_/g, " ")),
+        personality: "", archetype: isNarrator ? "Narrator" : "",
+        voiceDescription: VOICE_MODELS[vm].desc,
+        voiceName: vm,
+        kokoroVoice: isNarrator ? "am_onyx" : AUTO_CAST[i % AUTO_CAST.length],
+        pitch: VOICE_MODELS[vm].pitch,
+        speed: isNarrator ? 0.92 : VOICE_MODELS[vm].speed,
+        color: CHAR_COLORS[i % CHAR_COLORS.length],
+        avatar: isNarrator ? "🎬" : AVATARS[i % AVATARS.length],
+        webVoiceURI: undefined,
+        customInstructions: "",
+      });
+    }
+    return chars.get(key);
+  };
+
+  const pushLine = (charName, text) => {
+    let emotion = pendingEmotion, instruction;
+    pendingEmotion = null;
+    let t = text.trim();
+    const lead = t.match(/^\(([^)]{1,60})\)\s*/);
+    if (lead) {
+      const inside = lead[1].trim();
+      emotion = inside.split(/[,·]/)[0].trim();
+      if (inside.length > emotion.length + 1) instruction = inside;
+      t = t.slice(lead[0].length);
+    }
+    const inline = t.match(/\(([^)]{1,80})\)/);
+    if (inline && !instruction) { instruction = inline[1].trim(); t = t.replace(inline[0], " ").replace(/\s+/g, " ").trim(); }
+    if (!t) return;
+    const q = t.match(/^["\u201C](.*)["\u201D]$/s);
+    if (q) t = q[1].trim();
+    if (!t) return;
+    const c = getChar(charName);
+    out.push({ id: "l" + idc++, characterId: c.id, characterName: c.name, text: t, emotion, deliveryInstruction: instruction });
+  };
+
+  const pushNarration = (text) => {
+    const t = text.trim();
+    if (!t) return;
+    const n = getChar("NARRATOR");
+    out.push({ id: "l" + idc++, characterId: n.id, characterName: n.name, text: t, isNarration: true });
+  };
+  let bracketBuffer = null; // accumulates multi-line [narration]
+
+  for (const rawLine of lines) {
+    const line = rawLine.trim();
+
+    // continue an open multi-line bracket
+    if (bracketBuffer !== null) {
+      if (!line) continue;
+      if (line.endsWith("]")) { pushNarration(bracketBuffer + " " + line.slice(0, -1)); bracketBuffer = null; }
+      else bracketBuffer += " " + line;
+      continue;
+    }
+
+    if (!line) { pendingChar = null; pendingEmotion = null; continue; }
+
+    if (line.startsWith("[")) {
+      if (line.endsWith("]")) pushNarration(line.slice(1, -1));
+      else bracketBuffer = line.slice(1);
+      pendingChar = null;
+      continue;
+    }
+
+    const m = line.match(/^([A-Za-z][A-Za-z0-9 _.'\-]{0,30}?):\s*(.+)$/);
+    if (m && m[1].trim().length <= 24 && !/^(INT|EXT|NOTE|SCENE|https?)$/i.test(m[1].trim())) {
+      pushLine(m[1], m[2]);
+      pendingChar = null;
+      continue;
+    }
+
+    if (/^[A-Z][A-Z _.'\-]{1,24}$/.test(line) && line.length <= 25 && !/^(INT\.|EXT\.|FADE|CUT TO)/.test(line)) {
+      pendingChar = line;
+      continue;
+    }
+    if (pendingChar) {
+      const paren = line.match(/^\(([^)]{1,60})\)$/);
+      if (paren) { pendingEmotion = paren[1].trim(); continue; }
+      pushLine(pendingChar, line);
+      continue;
+    }
+
+    pushNarration(line);
+  }
+
+  if (chars.size === 0 && out.length > 0) {
+    const n = getChar("NARRATOR");
+    return { title, summary: "", characters: [n], lines: out.map((l) => ({ ...l, characterId: n.id, characterName: n.name })) };
+  }
+
+  return { title, summary: "", characters: Array.from(chars.values()), lines: out };
+}
+
+function toTitle(s) { return s.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()); }
+
+/* ---------------- Audio hooks ---------------- */
+function useVoices() {
+  const [voices, setVoices] = useState([]);
+  useEffect(() => {
+    const load = () => {
+      const list = window.speechSynthesis ? window.speechSynthesis.getVoices() : [];
+      setVoices([...list].sort((a, b) => rankVoice(b) - rankVoice(a)));
+    };
+    load();
+    if (window.speechSynthesis) window.speechSynthesis.onvoiceschanged = load;
+    return () => { if (window.speechSynthesis) window.speechSynthesis.onvoiceschanged = null; };
+  }, []);
+  return voices;
+}
+
+function useKokoro() {
+  const [, force] = useState(0);
+  useEffect(() => {
+    const f = () => force((n) => n + 1);
+    window.__kokoro.listeners.add(f);
+    return () => window.__kokoro.listeners.delete(f);
+  }, []);
+  return window.__kokoro;
+}
+
+function synthFallback(ctx, text, pitch, rate, onEnd) {
+  const words = Math.max(2, text.split(/\s+/).length);
+  const dur = Math.min(6, (words * 0.28) / rate);
+  const osc = ctx.createOscillator();
+  const gain = ctx.createGain();
+  osc.type = "triangle";
+  const base = 160 * pitch;
+  osc.frequency.setValueAtTime(base, ctx.currentTime);
+  for (let i = 0; i < words; i++) {
+    const t = ctx.currentTime + (i * dur) / words;
+    osc.frequency.setValueAtTime(base * (0.9 + Math.random() * 0.35), t);
+  }
+  gain.gain.setValueAtTime(0.0001, ctx.currentTime);
+  gain.gain.linearRampToValueAtTime(0.1, ctx.currentTime + 0.03);
+  gain.gain.setValueAtTime(0.1, Math.max(ctx.currentTime + 0.04, ctx.currentTime + dur - 0.08));
+  gain.gain.linearRampToValueAtTime(0.0001, ctx.currentTime + dur);
+  osc.connect(gain).connect(ctx.destination);
+  osc.start();
+  osc.stop(ctx.currentTime + dur);
+  const timer = setTimeout(onEnd, dur * 1000 + 60);
+  return () => { clearTimeout(timer); try { osc.stop(); } catch (e) {} };
+}
+
+/* ================= APP ================= */
+function App() {
+  const [view, setView] = useState("input");
+  const [rawText, setRawText] = useState(PRESETS[0].text);
+  const [title, setTitle] = useState(PRESETS[0].title);
+  const [tagline, setTagline] = useState(PRESETS[0].tagline);
+  const [script, setScript] = useState(null);
+  const [showGen, setShowGen] = useState(false);
+  const [engine, setEngine] = useState("kokoro");
+  const [toast, setToast] = useState("");
+  const voices = useVoices();
+  const kokoro = useKokoro();
+
+  const notify = (msg) => { setToast(msg); setTimeout(() => setToast(""), 2600); };
+
+  const loadPreset = (p) => { setRawText(p.text); setTitle(p.title); setTagline(p.tagline); notify(`Loaded "${p.title}"`); };
+
+  const goTo = (target) => {
+    if (target === "input") { setView("input"); return; }
+    let s = script;
+    if (!s || s.__source !== rawText) {
+      s = parseScript(rawText, title);
+      s.summary = tagline;
+      s.__source = rawText;
+      if (s.characters.length === 0) { notify("No characters found — use NAME: dialogue format"); return; }
+      if (script) {
+        s.characters = s.characters.map((c) => {
+          const old = script.characters.find((o) => o.name === c.name);
+          return old ? { ...c, ...old, id: c.id } : c;
+        });
+        const remap = {};
+        s.characters.forEach((c) => { remap[c.name] = c.id; });
+        s.lines = s.lines.map((l) => (l.characterId === "__stage__" ? l : { ...l, characterId: remap[l.characterName] }));
+      }
+      setScript(s);
+    }
+    setView(target);
+    if (engine === "kokoro" && kokoro.status === "idle") window.__loadKokoro();
+  };
+
+  const updateChar = (id, patch) =>
+    setScript((s) => ({ ...s, characters: s.characters.map((c) => (c.id === id ? { ...c, ...patch } : c)) }));
+
+  return (
+    <div style={{ minHeight: "100vh" }}>
+      <Header view={view} goTo={goTo} engine={engine} setEngine={setEngine} openGen={() => setShowGen(true)} kokoro={kokoro} />
+      <KokoroStatusBar kokoro={kokoro} engine={engine} />
+
+      {view === "input" && (
+        <InputView rawText={rawText} setRawText={setRawText} title={title} setTitle={setTitle}
+          loadPreset={loadPreset} goTo={goTo} openGen={() => setShowGen(true)} notify={notify} />
+      )}
+      {view === "profiles" && script && (
+        <ProfilesView script={script} voices={voices} updateChar={updateChar} goTo={goTo} engine={engine} kokoro={kokoro} />
+      )}
+      {view === "player" && script && (
+        <PlayerView script={script} voices={voices} engine={engine} goTo={goTo} notify={notify} kokoro={kokoro} />
+      )}
+
+      {showGen && (
+        <GeneratorModal onClose={() => setShowGen(false)}
+          onResult={(text, t, tag) => { setRawText(text); setTitle(t); setTagline(tag || ""); setShowGen(false); setView("input"); notify("Script generated — press Theatre Player when ready"); }} />
+      )}
+
+      {toast && (
+        <div style={{ position: "fixed", bottom: 22, left: "50%", transform: "translateX(-50%)", background: C.card2, border: `1px solid ${C.blue}`, borderRadius: 12, padding: "10px 18px", fontSize: 13, zIndex: 90, boxShadow: "0 8px 30px rgba(0,0,0,.5)" }}>
+          {toast}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- Kokoro status bar ---------------- */
+function KokoroStatusBar({ kokoro, engine }) {
+  if (engine !== "kokoro") return null;
+  if (kokoro.status === "ready") return null;
+  return (
+    <div style={{ background: kokoro.status === "error" ? "#2a1212" : "#101736", borderBottom: `1px solid ${C.line}`, padding: "9px 20px", fontSize: 12.5, display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+      {kokoro.status === "idle" && (
+        <>
+          <span style={{ color: "#aab4ff" }}>🎙 AI neural voices download once (~80 MB) and are then stored on this device — even offline.</span>
+          <button onClick={() => window.__loadKokoro()} style={{ background: C.blue, color: "#fff", border: "none", borderRadius: 8, padding: "6px 14px", fontSize: 12, fontWeight: 700, cursor: "pointer" }}>
+            Download AI Voices
+          </button>
+        </>
+      )}
+      {kokoro.status === "loading" && (
+        <>
+          <span className="spin">◌</span>
+          <span style={{ color: "#aab4ff" }}>Downloading AI voice engine… {kokoro.progress}%</span>
+          <div style={{ flex: 1, minWidth: 120, maxWidth: 320, height: 6, background: C.card2, borderRadius: 3, overflow: "hidden" }}>
+            <div style={{ width: `${kokoro.progress}%`, height: "100%", background: `linear-gradient(90deg, ${C.blue}, ${C.pink})`, transition: "width .3s" }} />
+          </div>
+          <span style={{ color: C.dim }}>One-time download — cached after this.</span>
+        </>
+      )}
+      {kokoro.status === "error" && (
+        <>
+          <span style={{ color: "#ffb0a8" }}>⚠ AI voice download failed (check internet connection). Falling back to browser voices.</span>
+          <button onClick={() => window.__loadKokoro()} style={{ background: "transparent", color: C.ink, border: `1px solid ${C.line}`, borderRadius: 8, padding: "5px 12px", fontSize: 12, cursor: "pointer" }}>Retry</button>
+        </>
+      )}
+    </div>
+  );
+}
+
+/* ---------------- Header ---------------- */
+function Header({ view, goTo, engine, setEngine, openGen, kokoro }) {
+  const tabs = [["input", "📄", "Input Script"], ["profiles", "🎛", "Voice Profiles"], ["player", "▶", "Theatre Player"]];
+  return (
+    <header style={{ display: "flex", alignItems: "center", gap: 14, padding: "12px 20px", borderBottom: `1px solid ${C.line}`, background: "#070910", flexWrap: "wrap", position: "sticky", top: 0, zIndex: 40 }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 11 }}>
+        <div style={{ width: 40, height: 40, borderRadius: 12, display: "grid", placeItems: "center", fontSize: 19, background: `linear-gradient(135deg, ${C.blue}, ${C.pink})` }}>🎙</div>
+        <div>
+          <div style={{ fontWeight: 800, fontSize: 17, letterSpacing: -0.3 }}>Character Voice Reader</div>
+          <div style={{ fontSize: 11, color: C.dim }}>AI Multi-Character Voice &amp; Personality Theatre</div>
+        </div>
+      </div>
+
+      <nav style={{ display: "flex", gap: 4, background: C.card, border: `1px solid ${C.line}`, borderRadius: 12, padding: 4, marginLeft: "auto" }}>
+        {tabs.map(([k, ic, label]) => {
+          const active = view === k;
+          return (
+            <button key={k} onClick={() => goTo(k)}
+              style={{
+                display: "flex", alignItems: "center", gap: 7, border: "none", cursor: "pointer",
+                background: active ? C.blue : "transparent", color: active ? "#fff" : C.dim,
+                borderRadius: 9, padding: "8px 14px", fontSize: 13, fontWeight: active ? 700 : 500,
+              }}>
+              <span style={{ fontSize: 13 }}>{ic}</span>{label}
+            </button>
+          );
+        })}
+      </nav>
+
+      <div style={{ display: "flex", alignItems: "center", gap: 8, background: C.card, border: `1px solid ${C.line}`, borderRadius: 12, padding: "7px 12px" }}>
+        <span style={{ fontSize: 12, color: C.dim }}>🔊 Audio:</span>
+        <select value={engine} onChange={(e) => { setEngine(e.target.value); if (e.target.value === "kokoro" && kokoro.status === "idle") window.__loadKokoro(); }}
+          style={{ background: "transparent", color: C.ink, border: "none", fontSize: 13, fontWeight: 600, cursor: "pointer" }}>
+          <option value="kokoro" style={{ background: C.card }}>AI Neural Voices (HQ) {kokoro.status === "ready" ? "✓" : ""}</option>
+          <option value="browser" style={{ background: C.card }}>Browser Voices</option>
+          <option value="synth" style={{ background: C.card }}>Synth (Offline)</option>
+        </select>
+      </div>
+
+      <button onClick={openGen}
+        style={{ border: "none", cursor: "pointer", color: "#fff", fontWeight: 700, fontSize: 13, borderRadius: 12, padding: "11px 18px", background: `linear-gradient(135deg, ${C.blue}, ${C.pink})`, boxShadow: "0 4px 18px rgba(224,64,154,.35)" }}>
+        ✨ AI Generator
+      </button>
+    </header>
+  );
+}
+
+/* ---------------- Input view ---------------- */
+function InputView({ rawText, setRawText, title, setTitle, loadPreset, goTo, openGen, notify }) {
+  return (
+    <main style={{ maxWidth: 1140, margin: "0 auto", padding: "26px 20px 60px" }}>
+      <div style={{ textAlign: "center", margin: "18px 0 30px" }}>
+        <span style={{ display: "inline-flex", alignItems: "center", gap: 7, background: C.card2, border: `1px solid ${C.line}`, borderRadius: 20, padding: "6px 14px", fontSize: 12, color: "#aab4ff", fontWeight: 600 }}>
+          ✨ Multi-Character Voice Acting Engine
+        </span>
+        <h1 style={{ fontSize: "clamp(26px, 4vw, 40px)", fontWeight: 800, margin: "14px auto 10px", maxWidth: 720, lineHeight: 1.15, letterSpacing: -0.5 }}>
+          Paste Text or Script to Give Every Character a Voice
+        </h1>
+        <p style={{ color: C.dim, maxWidth: 620, margin: "0 auto", fontSize: 14.5, lineHeight: 1.6 }}>
+          Paste any story, script, or conversation. The app automatically detects speakers, assigns
+          realistic AI narrator voices, and performs the dialogue aloud — right on your device.
+        </p>
+      </div>
+
+      <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12, flexWrap: "wrap", gap: 8 }}>
+        <div style={{ fontSize: 12, letterSpacing: 1.5, color: C.dim, fontWeight: 700 }}>🎟 TRY A PRESET SCRIPT</div>
+        <div style={{ fontSize: 12, color: "#5c6380" }}>Click to instantly load and assign voices</div>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(230px, 1fr))", gap: 14, marginBottom: 26 }}>
+        {PRESETS.map((p) => (
+          <button key={p.id} onClick={() => loadPreset(p)} className="card tl"
+            style={{ textAlign: "left", padding: "16px 16px 14px", cursor: "pointer", color: C.ink, position: "relative" }}
+            onMouseEnter={(e) => (e.currentTarget.style.borderColor = C.blue)}
+            onMouseLeave={(e) => (e.currentTarget.style.borderColor = C.line)}>
+            <span style={{ position: "absolute", top: 14, right: 14, color: "#3d4666" }}>📖</span>
+            <span style={{ display: "inline-block", fontSize: 10, fontWeight: 700, letterSpacing: 1, color: "#aab4ff", background: "#1a2040", borderRadius: 6, padding: "4px 8px", marginBottom: 9 }}>{p.genre}</span>
+            <div style={{ fontWeight: 700, fontSize: 15.5, marginBottom: 5 }}>{p.title}</div>
+            <div style={{ fontSize: 12.5, color: C.dim, lineHeight: 1.5 }}>{p.tagline.slice(0, 76)}{p.tagline.length > 76 ? "…" : ""}</div>
+          </button>
+        ))}
+      </div>
+
+      <div className="card" style={{ padding: 0, overflow: "hidden" }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, padding: "14px 18px", borderBottom: `1px solid ${C.line}`, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 18 }}>📄</span>
+          <div style={{ flex: 1, minWidth: 200 }}>
+            <div style={{ fontWeight: 700, fontSize: 14 }}>Your Script / Story Text</div>
+            <div style={{ fontSize: 12, color: C.dim }}>
+              Standard format (e.g., <code style={{ fontFamily: "'JetBrains Mono',monospace", color: "#aab4ff" }}>SHERLOCK: "Elementary..."</code>) or plain story paragraphs
+            </div>
+          </div>
+          <button onClick={() => { setRawText(""); notify("Cleared"); }} style={ghostBtn}>↺ Clear</button>
+          <button onClick={openGen} style={{ ...ghostBtn, borderColor: "#2a3560", color: "#aab4ff" }}>✨ AI Script Generator</button>
+        </div>
+        <div style={{ padding: "12px 18px 6px" }}>
+          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Performance title"
+            style={{ ...inputStyle, fontWeight: 700, fontSize: 15, marginBottom: 10 }} />
+          <textarea value={rawText} onChange={(e) => setRawText(e.target.value)} spellCheck={false}
+            placeholder={"NARRATOR: The scene opens...\nHERO: (excited) Let's do this!"}
+            style={{ ...inputStyle, height: 340, resize: "vertical", fontFamily: "'JetBrains Mono',monospace", fontSize: 13.5, lineHeight: 1.7, background: "#0a0d18" }} />
+        </div>
+        <div style={{ padding: "10px 18px 18px", display: "flex", gap: 10, flexWrap: "wrap" }}>
+          <button onClick={() => goTo("player")} style={primaryBtn}>▶ Perform This Script</button>
+          <button onClick={() => goTo("profiles")} style={ghostBtn}>🎛 Configure Voices First</button>
+        </div>
+      </div>
+    </main>
+  );
+}
+
+/* ---------------- Generator modal ---------------- */
+const GENRES = [
+  ["🎭", "Comedy & Parody"], ["🚀", "Sci-Fi & Space"], ["🕵️", "Noir Detective"],
+  ["🧙", "Magic & Fantasy"], ["🎬", "Tense Drama"], ["🤖", "Cyberpunk AI"],
+];
+
+function GeneratorModal({ onClose, onResult }) {
+  const [genre, setGenre] = useState(GENRES[0][1]);
+  const [prompt, setPrompt] = useState("");
+  const [chars, setChars] = useState(3);
+  const [length, setLength] = useState("Medium (14–18 lines)");
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+
+  const generate = async () => {
+    setBusy(true); setErr("");
+    try {
+      const res = await fetch("https://api.anthropic.com/v1/messages", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: "claude-sonnet-4-6",
+          max_tokens: 1000,
+          messages: [{
+            role: "user",
+            content: `Write a ${length} ${genre} dialogue script with exactly ${chars} characters plus an optional NARRATOR. ${prompt ? "Scenario: " + prompt : "Invent a fun scenario."}
+Respond ONLY with raw JSON (no markdown fences):
+{"title":"...","tagline":"one-sentence description","script":"NARRATOR: ...\\nCHARACTER_NAME: (emotion) line\\n..."}
+Rules: every line starts with the speaker name in CAPS (underscores allowed) followed by a colon. Optional (emotion or delivery note) in parentheses right after the colon. Blank line between lines. Vivid, punchy dialogue with distinct character voices.`,
+          }],
+        }),
+      });
+      const data = await res.json();
+      const text = (data.content || []).filter((b) => b.type === "text").map((b) => b.text).join("\n");
+      const clean = text.replace(/```json|```/g, "").trim();
+      const parsed = JSON.parse(clean);
+      onResult(parsed.script, parsed.title || "AI Generated Script", parsed.tagline);
+    } catch (e) {
+      setErr("Generation failed — this feature needs an internet connection and works when the app is opened from claude.ai. You can also paste any script manually.");
+    } finally { setBusy(false); }
+  };
+
+  return (
+    <div style={{ position: "fixed", inset: 0, background: "rgba(3,4,9,.8)", display: "grid", placeItems: "center", zIndex: 60, padding: 16 }} onClick={onClose}>
+      <div className="card" style={{ width: "min(560px,100%)", padding: 26, position: "relative", maxHeight: "92vh", overflowY: "auto" }} onClick={(e) => e.stopPropagation()}>
+        <button onClick={onClose} aria-label="Close" style={{ position: "absolute", top: 16, right: 16, background: "none", border: "none", color: C.dim, fontSize: 18, cursor: "pointer" }}>✕</button>
+        <span style={{ display: "inline-flex", gap: 6, fontSize: 11, fontWeight: 700, color: "#aab4ff", background: "#1a2040", borderRadius: 14, padding: "5px 12px" }}>✨ AI Script Writer</span>
+        <h2 style={{ fontSize: 23, fontWeight: 800, margin: "12px 0 6px" }}>Generate a Custom Script</h2>
+        <p style={{ fontSize: 13, color: C.dim, margin: "0 0 18px", lineHeight: 1.55 }}>
+          Tell the AI what topic or scenario you want. It will craft dialogue and assign personalities to every character automatically.
+        </p>
+
+        <div style={{ fontSize: 11, letterSpacing: 1.5, fontWeight: 700, color: C.dim, marginBottom: 8 }}>SELECT GENRE</div>
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10, marginBottom: 16 }}>
+          {GENRES.map(([ic, g]) => {
+            const active = genre === g;
+            return (
+              <button key={g} onClick={() => setGenre(g)}
+                style={{
+                  display: "flex", alignItems: "center", gap: 9, cursor: "pointer", textAlign: "left",
+                  background: active ? "#1a2350" : C.card2, color: active ? "#fff" : C.dim,
+                  border: `1px solid ${active ? C.blue : C.line}`, borderRadius: 11, padding: "11px 13px", fontSize: 13, fontWeight: active ? 700 : 500,
+                }}>
+                <span>{ic}</span>{g}
+              </button>
+            );
+          })}
+        </div>
+
+        <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 12, marginBottom: 14 }}>
+          <div>
+            <div style={{ fontSize: 11, letterSpacing: 1.5, fontWeight: 700, color: C.dim, marginBottom: 6 }}>CHARACTERS: {chars}</div>
+            <input type="range" min={2} max={6} value={chars} onChange={(e) => setChars(+e.target.value)} style={{ width: "100%" }} />
+          </div>
+          <div>
+            <div style={{ fontSize: 11, letterSpacing: 1.5, fontWeight: 700, color: C.dim, marginBottom: 6 }}>LENGTH</div>
+            <select value={length} onChange={(e) => setLength(e.target.value)} style={inputStyle}>
+              {["Short (8–12 lines)", "Medium (14–18 lines)", "Long (22–30 lines)"].map((l) => <option key={l}>{l}</option>)}
+            </select>
+          </div>
+        </div>
+
+        <div style={{ fontSize: 11, letterSpacing: 1.5, fontWeight: 700, color: C.dim, marginBottom: 6 }}>SCENARIO / IDEA PROMPT</div>
+        <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)}
+          placeholder="e.g. A dramatic duel between a sarcastic alien commander and a nervous human chef over the recipe for space lasagna..."
+          style={{ ...inputStyle, height: 86, resize: "none", marginBottom: 16 }} />
+
+        {err && <div style={{ color: C.red, fontSize: 13, marginBottom: 10 }}>{err}</div>}
+
+        <button onClick={generate} disabled={busy}
+          style={{ width: "100%", border: "none", cursor: busy ? "default" : "pointer", color: "#fff", fontWeight: 700, fontSize: 14, borderRadius: 12, padding: "13px 0", background: `linear-gradient(90deg, ${C.blueDeep}, ${C.pink})`, opacity: busy ? 0.8 : 1 }}>
+          {busy ? <><span className="spin">◌</span> Writing Script &amp; Setting Up Voices…</> : "✨ Generate Script & Cast Voices"}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------- Voice Profiles ---------------- */
+function ProfilesView({ script, voices, updateChar, goTo, engine, kokoro }) {
+  const englishFirst = useMemo(() => {
+    const en = voices.filter((v) => v.lang && v.lang.startsWith("en"));
+    return en.length ? en : voices;
+  }, [voices]);
+  const previewCancel = useRef(null);
+
+  const preview = async (c) => {
+    if (previewCancel.current) previewCancel.current();
+    const text = `Hello, I'm ${c.name}. This is how I sound.`;
+    if (engine === "kokoro" && kokoro.status === "ready") {
+      try {
+        const audio = await kokoro.tts.generate(text, { voice: c.kokoroVoice, speed: c.speed });
+        previewCancel.current = playRawAudio(audio);
+        return;
+      } catch (e) { console.error(e); }
+    }
+    if (!window.speechSynthesis) return;
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    const v = voices.find((x) => x.voiceURI === c.webVoiceURI);
+    if (v) u.voice = v;
+    u.pitch = Math.min(2, c.pitch); u.rate = c.speed;
+    window.speechSynthesis.speak(u);
+    previewCancel.current = () => window.speechSynthesis.cancel();
+  };
+
+  return (
+    <main style={{ maxWidth: 1140, margin: "0 auto", padding: "26px 20px 60px" }}>
+      <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 6, flexWrap: "wrap" }}>
+        <h2 style={{ fontSize: 26, fontWeight: 800, margin: 0 }}>Voice Profiles</h2>
+        <span style={{ fontSize: 13, color: C.dim }}>{script.characters.length} cast members · tune each voice, then perform</span>
+        <button onClick={() => goTo("player")} style={{ ...primaryBtn, marginLeft: "auto" }}>▶ Go to Theatre Player</button>
+      </div>
+      <p style={{ color: C.dim, fontSize: 13, marginTop: 2, marginBottom: 18 }}>
+        {engine === "kokoro"
+          ? "Every character gets a built-in AI neural voice — 23 realistic narrator-style voices, always available on this device. Voice model chips pick a matching neural voice + speed."
+          : "Using device speech voices. Switch Audio to AI Neural Voices (HQ) in the top bar for realistic narrator voices."}
+      </p>
+
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(330px, 1fr))", gap: 16 }}>
+        {script.characters.map((c) => (
+          <div key={c.id} className="card" style={{ padding: 18, borderTop: `3px solid ${c.color}` }}>
+            <div style={{ display: "flex", alignItems: "center", gap: 11, marginBottom: 13 }}>
+              <button onClick={() => updateChar(c.id, { avatar: AVATARS[(AVATARS.indexOf(c.avatar) + 1) % AVATARS.length] })}
+                title="Click to change avatar"
+                style={{ width: 52, height: 52, fontSize: 26, borderRadius: 14, cursor: "pointer", background: C.card2, border: `1.5px solid ${c.color}55` }}>
+                {c.avatar}
+              </button>
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+                  <span style={{ fontWeight: 800, fontSize: 16 }}>{c.name}</span>
+                  {c.archetype && <span style={{ fontSize: 9.5, fontWeight: 800, letterSpacing: 1, color: "#0a0c14", background: c.color, borderRadius: 6, padding: "3px 7px", textTransform: "uppercase" }}>{c.archetype}</span>}
+                </div>
+                <div style={{ fontSize: 12, color: "#7d86ff", marginTop: 2 }}>
+                  {engine === "kokoro"
+                    ? <>Voice: <b>{(KOKORO_LABEL[c.kokoroVoice] || c.kokoroVoice).split(" — ")[0]}</b> · Speed: {c.speed.toFixed(2)}x</>
+                    : <>Voice: <b>{c.voiceName}</b> · Pitch: {c.pitch.toFixed(2)}x · Speed: {c.speed.toFixed(2)}x</>}
+                </div>
+              </div>
+              <button onClick={() => updateChar(c.id, { color: CHAR_COLORS[(CHAR_COLORS.indexOf(c.color) + 1) % CHAR_COLORS.length] })}
+                title="Change theme color" style={{ width: 24, height: 24, borderRadius: "50%", background: c.color, border: "2px solid #ffffff30", cursor: "pointer", flexShrink: 0 }} />
+            </div>
+
+            <input value={c.archetype} onChange={(e) => updateChar(c.id, { archetype: e.target.value })}
+              placeholder="Archetype badge (e.g. Noble Knight)" style={{ ...inputStyle, fontSize: 12.5, marginBottom: 10 }} />
+
+            <div style={smallLabel}>VOICE MODEL</div>
+            <div style={{ display: "flex", gap: 6, flexWrap: "wrap", marginBottom: 12 }}>
+              {Object.entries(VOICE_MODELS).map(([name, m]) => (
+                <button key={name} onClick={() => updateChar(c.id, { voiceName: name, kokoroVoice: m.kokoro, pitch: m.pitch, speed: m.speed })} title={m.desc}
+                  style={{
+                    padding: "5px 12px", borderRadius: 14, fontSize: 12, cursor: "pointer", fontWeight: c.voiceName === name ? 700 : 500,
+                    background: c.voiceName === name ? C.blue : C.card2, color: c.voiceName === name ? "#fff" : C.dim,
+                    border: `1px solid ${c.voiceName === name ? C.blue : C.line}`,
+                  }}>
+                  {name}
+                </button>
+              ))}
+            </div>
+
+            {engine === "kokoro" ? (
+              <>
+                <div style={smallLabel}>AI NEURAL VOICE (BUILT-IN)</div>
+                <select value={c.kokoroVoice} onChange={(e) => updateChar(c.id, { kokoroVoice: e.target.value })} style={{ ...inputStyle, marginBottom: 12 }}>
+                  {KOKORO_VOICES.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+                </select>
+              </>
+            ) : (
+              <>
+                <div style={smallLabel}>DEVICE VOICE</div>
+                <select value={c.webVoiceURI || ""} onChange={(e) => updateChar(c.id, { webVoiceURI: e.target.value || undefined })} style={{ ...inputStyle, marginBottom: 12 }}>
+                  <option value="">Auto (system default)</option>
+                  {englishFirst.map((v) => <option key={v.voiceURI} value={v.voiceURI}>{isHQ(v) ? "★ " : ""}{v.name} ({v.lang})</option>)}
+                </select>
+                <div style={smallLabel}>PITCH — {c.pitch.toFixed(2)}x</div>
+                <input type="range" min={0.5} max={1.8} step={0.05} value={c.pitch} onChange={(e) => updateChar(c.id, { pitch: +e.target.value })} style={{ width: "100%", marginBottom: 8 }} />
+              </>
+            )}
+
+            <div style={smallLabel}>SPEED — {c.speed.toFixed(2)}x</div>
+            <input type="range" min={0.6} max={1.5} step={0.05} value={c.speed} onChange={(e) => updateChar(c.id, { speed: +e.target.value })} style={{ width: "100%", marginBottom: 12 }} />
+
+            <input value={c.customInstructions || ""} onChange={(e) => updateChar(c.id, { customInstructions: e.target.value })}
+              placeholder="Delivery notes (shown during performance)" style={{ ...inputStyle, fontSize: 12.5, marginBottom: 12 }} />
+
+            <button onClick={() => preview(c)} style={{ ...ghostBtn, width: "100%", borderColor: c.color + "66", color: c.color }}>
+              ▶ Preview Voice{engine === "kokoro" && kokoro.status !== "ready" ? " (AI voices still downloading…)" : ""}
+            </button>
+          </div>
+        ))}
+      </div>
+    </main>
+  );
+}
+
+/* ---------------- Raw audio playback (Kokoro output) ---------------- */
+let sharedCtx = null;
+function getCtx() {
+  if (!sharedCtx) {
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (AC) sharedCtx = new AC();
+  }
+  if (sharedCtx && sharedCtx.state === "suspended") sharedCtx.resume();
+  return sharedCtx;
+}
+function playRawAudio(raw, onEnd) {
+  const ctx = getCtx();
+  if (!ctx) { if (onEnd) onEnd(); return () => {}; }
+  const data = raw.audio;                // Float32Array
+  const sr = raw.sampling_rate || 24000;
+  const buf = ctx.createBuffer(1, data.length, sr);
+  buf.copyToChannel(data instanceof Float32Array ? data : Float32Array.from(data), 0);
+  const src = ctx.createBufferSource();
+  src.buffer = buf;
+  src.connect(ctx.destination);
+  let done = false;
+  src.onended = () => { if (!done) { done = true; if (onEnd) onEnd(); } };
+  src.start();
+  return () => { done = true; try { src.stop(); } catch (e) {} };
+}
+
+/* ---------------- Theatre Player ---------------- */
+function PlayerView({ script, voices, engine, goTo, notify, kokoro }) {
+  const lines = script.lines;
+  const [idx, setIdx] = useState(0);
+  const [playing, setPlaying] = useState(false);
+  const [generating, setGenerating] = useState(false);
+  const [rate, setRate] = useState(1);
+  const [autoScroll, setAutoScroll] = useState(true);
+  const cancelRef = useRef(null);
+  const playingRef = useRef(false);
+  const idxRef = useRef(0);
+  const rateRef = useRef(1);
+  const autoScrollRef = useRef(true);
+  const lineRefs = useRef({});
+  const cacheRef = useRef(new Map());   // lineId|voice|speed -> RawAudio
+  const genTokenRef = useRef(0);
+
+  useEffect(() => { playingRef.current = playing; }, [playing]);
+  useEffect(() => { idxRef.current = idx; }, [idx]);
+  useEffect(() => { rateRef.current = rate; }, [rate]);
+  useEffect(() => { autoScrollRef.current = autoScroll; }, [autoScroll]);
+
+  const charOf = (l) => script.characters.find((c) => c.id === l.characterId);
+
+  const stopAll = useCallback(() => {
+    genTokenRef.current++;
+    if (window.speechSynthesis) window.speechSynthesis.cancel();
+    if (cancelRef.current) { cancelRef.current(); cancelRef.current = null; }
+    setGenerating(false);
+  }, []);
+
+  const kokoroKey = (line, c, spd) => `${line.id}|${c ? c.kokoroVoice : "x"}|${spd.toFixed(2)}`;
+
+  const getKokoroAudio = async (line, c, spd) => {
+    const key = kokoroKey(line, c, spd);
+    if (cacheRef.current.has(key)) return cacheRef.current.get(key);
+    const audio = await kokoro.tts.generate(line.text, { voice: c.kokoroVoice, speed: spd });
+    cacheRef.current.set(key, audio);
+    if (cacheRef.current.size > 80) cacheRef.current.delete(cacheRef.current.keys().next().value);
+    return audio;
+  };
+
+  // Pre-generate the next spoken line while the current one plays
+  const pregen = (i, spdGlobal) => {
+    for (let j = i + 1; j < Math.min(lines.length, i + 3); j++) {
+      const l = lines[j];
+      if (l.characterId === "__stage__") continue;
+      const c = charOf(l);
+      if (!c) continue;
+      const spd = c.speed * spdGlobal;
+      const key = kokoroKey(l, c, spd);
+      if (!cacheRef.current.has(key)) {
+        kokoro.tts.generate(l.text, { voice: c.kokoroVoice, speed: spd })
+          .then((a) => { cacheRef.current.set(key, a); })
+          .catch(() => {});
+      }
+      break; // just the next one — wasm generation is serial anyway
+    }
+  };
+
+  const speakLine = useCallback((i, once = false) => {
+    stopAll();
+    const line = lines[i];
+    if (!line) { setPlaying(false); playingRef.current = false; return; }
+    setIdx(i);
+    if (autoScrollRef.current) {
+      const node = lineRefs.current[line.id];
+      if (node) node.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+
+    const advance = () => {
+      if (once || !playingRef.current) { if (once) { setPlaying(false); playingRef.current = false; } return; }
+      if (i + 1 < lines.length) speakLine(i + 1);
+      else { setPlaying(false); playingRef.current = false; notify("End of scene 🎬"); }
+    };
+
+    if (line.characterId === "__stage__") {
+      const t = setTimeout(advance, 900 / rateRef.current);
+      cancelRef.current = () => clearTimeout(t);
+      return;
+    }
+
+    const c = charOf(line);
+    const pitch = c ? c.pitch : 1;
+    const spd = (c ? c.speed : 1) * rateRef.current;
+
+    const trySynth = () => {
+      const ctx = getCtx();
+      if (!ctx) { const t = setTimeout(advance, 800); cancelRef.current = () => clearTimeout(t); return; }
+      cancelRef.current = synthFallback(ctx, line.text, pitch, spd, advance);
+    };
+
+    const tryBrowser = () => {
+      if (!window.speechSynthesis) { trySynth(); return; }
+      const u = new SpeechSynthesisUtterance(line.text);
+      const v = c && voices.find((x) => x.voiceURI === c.webVoiceURI);
+      if (v) u.voice = v;
+      const hq = v && isHQ(v);
+      u.pitch = hq ? Math.max(0.8, Math.min(1.2, pitch)) : Math.min(2, pitch);
+      u.rate = hq ? Math.max(0.7, Math.min(1.6, spd)) : Math.max(0.1, Math.min(10, spd));
+      u.onend = advance;
+      u.onerror = (e) => { if (e.error !== "interrupted" && e.error !== "canceled") trySynth(); };
+      window.speechSynthesis.speak(u);
+      cancelRef.current = () => window.speechSynthesis.cancel();
+    };
+
+    if (engine === "kokoro" && kokoro.status === "ready" && c) {
+      const token = ++genTokenRef.current;
+      const cached = cacheRef.current.has(kokoroKey(line, c, spd));
+      if (!cached) setGenerating(true);
+      getKokoroAudio(line, c, spd)
+        .then((audio) => {
+          if (token !== genTokenRef.current) return;   // superseded by jump/stop
+          setGenerating(false);
+          cancelRef.current = playRawAudio(audio, advance);
+          pregen(i, rateRef.current);
+        })
+        .catch((e) => {
+          console.error("Kokoro generate failed:", e);
+          if (token !== genTokenRef.current) return;
+          setGenerating(false);
+          tryBrowser();
+        });
+    } else if (engine === "browser" || (engine === "kokoro" && kokoro.status !== "ready")) {
+      tryBrowser();
+    } else {
+      trySynth();
+    }
+  }, [engine, voices, lines, stopAll, kokoro.status]);
+
+  const playFull = () => { getCtx(); playingRef.current = true; setPlaying(true); speakLine(idxRef.current); };
+  const pause = () => { setPlaying(false); playingRef.current = false; stopAll(); };
+  const restart = () => { pause(); setIdx(0); const n = lineRefs.current[lines[0]?.id]; if (n) n.scrollIntoView({ behavior: "smooth", block: "center" }); };
+  const step = (d) => {
+    const n = Math.max(0, Math.min(lines.length - 1, idxRef.current + d));
+    if (playingRef.current) speakLine(n);
+    else { setIdx(n); if (autoScrollRef.current) { const node = lineRefs.current[lines[n].id]; if (node) node.scrollIntoView({ behavior: "smooth", block: "center" }); } }
+  };
+  const playOne = (i) => { getCtx(); playingRef.current = true; setPlaying(true); speakLine(i, true); };
+  const jump = (i) => { getCtx(); if (playingRef.current) speakLine(i); else playOne(i); };
+
+  const copyScript = () => {
+    const txt = lines.map((l) => l.characterId === "__stage__" ? `[${l.text}]` : `${l.characterName.toUpperCase()}: ${l.emotion ? `(${l.emotion}) ` : ""}${l.text}`).join("\n\n");
+    if (navigator.clipboard) navigator.clipboard.writeText(txt).then(() => notify("Script copied to clipboard"));
+  };
+
+  useEffect(() => () => stopAll(), [stopAll]);
+
+  const cur = lines[idx];
+  const curChar = cur && cur.characterId !== "__stage__" ? charOf(cur) : null;
+  const spokenCount = lines.filter((l) => l.characterId !== "__stage__").length;
+
+  return (
+    <main style={{ maxWidth: 1140, margin: "0 auto", padding: "22px 20px 60px" }}>
+      <div className="card" style={{ padding: "18px 22px", marginBottom: 16 }}>
+        <div style={{ display: "flex", alignItems: "center", gap: 12, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 10.5, fontWeight: 800, letterSpacing: 1.5, color: "#aab4ff", background: "#1a2040", borderRadius: 6, padding: "4px 10px" }}>THEATRE PERFORMANCE</span>
+          <span style={{ fontSize: 12.5, color: C.dim }}>{spokenCount} Lines · {script.characters.length} Cast Members</span>
+          <div style={{ marginLeft: "auto", display: "flex", gap: 8 }}>
+            <button onClick={copyScript} style={ghostBtn}>⧉ Copy Script</button>
+            <button onClick={() => goTo("profiles")} style={{ ...ghostBtn, background: C.blue, borderColor: C.blue, color: "#fff", fontWeight: 700 }}>🎛 Edit Voice Tuning</button>
+          </div>
+        </div>
+        <h2 style={{ fontSize: 26, fontWeight: 800, margin: "8px 0 4px" }}>{script.title}</h2>
+        {script.summary && <p style={{ fontSize: 13.5, color: C.dim, margin: 0, maxWidth: 680, lineHeight: 1.55 }}>{script.summary}</p>}
+      </div>
+
+      <div className="card" style={{
+        padding: 22, marginBottom: 16,
+        border: `2px solid ${playing && curChar ? curChar.color : C.line}`,
+        boxShadow: playing && curChar ? `0 0 44px -10px ${curChar.color}88` : "none",
+        transition: "border-color .25s, box-shadow .25s",
+      }}>
+        {curChar ? (
+          <>
+            <div style={{ display: "flex", alignItems: "center", gap: 16, flexWrap: "wrap" }}>
+              <div style={{ width: 74, height: 74, borderRadius: 18, display: "grid", placeItems: "center", fontSize: 36, background: C.card2, border: `2px solid ${curChar.color}` }}>
+                {curChar.avatar}
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+                  <span style={{ fontSize: 21, fontWeight: 800 }}>{curChar.name}</span>
+                  {curChar.archetype && <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1, color: "#0a0c14", background: curChar.color, borderRadius: 6, padding: "4px 9px", textTransform: "uppercase" }}>{curChar.archetype}</span>}
+                  {cur.isNarration && <span style={{ fontSize: 10, fontWeight: 800, letterSpacing: 1, color: "#aab4ff", background: "#1a2040", borderRadius: 6, padding: "3px 8px" }}>📖 NARRATION</span>}
+                  {playing && !generating && <span className="pulse" style={{ fontSize: 11, fontWeight: 800, color: C.red, letterSpacing: 1.5 }}>● SPEAKING</span>}
+                  {generating && <span style={{ fontSize: 11, fontWeight: 700, color: "#aab4ff" }}><span className="spin">◌</span> generating voice…</span>}
+                </div>
+                <div style={{ fontSize: 12.5, color: "#7d86ff", marginTop: 4 }}>
+                  🔊 Voice: <b>{engine === "kokoro" ? (KOKORO_LABEL[curChar.kokoroVoice] || curChar.kokoroVoice).split(" — ")[0] : curChar.voiceName}</b>
+                  &nbsp;·&nbsp; Speed: {curChar.speed.toFixed(2)}x
+                  {engine !== "kokoro" && <> &nbsp;·&nbsp; Pitch: {curChar.pitch.toFixed(2)}x</>}
+                </div>
+                {(cur.emotion || cur.deliveryInstruction || curChar.customInstructions) && (
+                  <div style={{ marginTop: 7, display: "flex", gap: 7, flexWrap: "wrap" }}>
+                    {(cur.deliveryInstruction || cur.emotion) && (
+                      <span style={{ fontSize: 11.5, fontWeight: 600, color: C.amber, background: "#2a2210", border: `1px solid ${C.amber}44`, borderRadius: 14, padding: "4px 11px" }}>
+                        ✨ Delivery: {cur.deliveryInstruction || cur.emotion}
+                      </span>
+                    )}
+                    {curChar.customInstructions && (
+                      <span style={{ fontSize: 11.5, color: C.dim, background: C.card2, border: `1px solid ${C.line}`, borderRadius: 14, padding: "4px 11px" }}>
+                        ✎ {curChar.customInstructions}
+                      </span>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+            <div style={{ marginTop: 16, background: "#0a0d18", border: `1px solid ${C.line}`, borderRadius: 12, padding: "16px 20px", fontSize: cur.isNarration ? 15.5 : 17, fontStyle: "italic", lineHeight: 1.6, color: cur.isNarration ? "#c9cde0" : C.ink }}>
+              {cur.isNarration ? cur.text : `"${cur.text}"`}
+            </div>
+          </>
+        ) : (
+          <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
+            <div style={{ width: 74, height: 74, borderRadius: 18, display: "grid", placeItems: "center", fontSize: 30, background: C.card2, border: `2px solid ${C.line}` }}>🎬</div>
+            <div>
+              <div style={{ fontWeight: 700, fontSize: 16, color: C.dim }}>Stage Direction</div>
+              <div style={{ fontSize: 14.5, fontStyle: "italic", marginTop: 4, color: "#b9bed3" }}>{cur ? cur.text : "Press Play Full Scene to begin"}</div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <div className="card" style={{ padding: "12px 16px", marginBottom: 16, display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap", position: "sticky", top: 72, zIndex: 30, background: "rgba(13,16,32,.94)", backdropFilter: "blur(8px)" }}>
+        <button onClick={restart} style={roundBtn} title="Restart scene" aria-label="Restart">↺</button>
+        <button onClick={() => step(-1)} style={roundBtn} title="Previous line" aria-label="Previous line">⏮</button>
+        {playing
+          ? <button onClick={pause} style={{ ...primaryBtn, minWidth: 168 }}>⏸ Pause</button>
+          : <button onClick={playFull} style={{ ...primaryBtn, minWidth: 168 }}>▶ Play Full Scene</button>}
+        <button onClick={() => step(1)} style={roundBtn} title="Next line" aria-label="Next line">⏭</button>
+
+        <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap" }}>
+          <span style={{ fontSize: 12.5, color: C.dim }}>Speed:</span>
+          {[0.75, 1, 1.25, 1.5].map((r) => (
+            <button key={r} onClick={() => setRate(r)}
+              style={{
+                border: "none", cursor: "pointer", borderRadius: 8, padding: "6px 11px", fontSize: 12.5, fontWeight: rate === r ? 800 : 500,
+                background: rate === r ? C.blue : "transparent", color: rate === r ? "#fff" : C.dim,
+              }}>
+              {r}x
+            </button>
+          ))}
+          <button onClick={() => setAutoScroll(!autoScroll)}
+            style={{ ...ghostBtn, padding: "7px 14px", fontSize: 12.5, borderColor: autoScroll ? C.blue : C.line, color: autoScroll ? "#aab4ff" : C.dim }}>
+            Auto-Scroll: {autoScroll ? "ON" : "OFF"}
+          </button>
+        </div>
+      </div>
+
+      <div className="card" style={{ padding: "16px 16px 12px" }}>
+        <div style={{ display: "flex", alignItems: "baseline", justifyContent: "space-between", marginBottom: 12, flexWrap: "wrap", gap: 6 }}>
+          <div style={{ fontWeight: 800, fontSize: 14.5 }}>⚡ Script Timeline ({lines.length} Lines)</div>
+          <div style={{ fontSize: 12, color: "#5c6380" }}>Click any line to play directly</div>
+        </div>
+        <div style={{ display: "grid", gap: 8, maxHeight: "56vh", overflowY: "auto", paddingRight: 4 }}>
+          {lines.map((l, i) => {
+            const c = charOf(l);
+            const active = i === idx;
+            const isStage = l.characterId === "__stage__";
+            return (
+              <div key={l.id} ref={(n) => (lineRefs.current[l.id] = n)} onClick={() => jump(i)} role="button" tabIndex={0}
+                onKeyDown={(e) => e.key === "Enter" && jump(i)}
+                className="tl"
+                style={{
+                  display: "flex", gap: 12, alignItems: "center", cursor: "pointer", padding: "11px 14px", borderRadius: 12,
+                  background: active ? "#131a35" : "#0b0e1c",
+                  border: `1px solid ${active ? C.blue : C.line}`,
+                  borderLeft: `4px solid ${isStage ? "#3d4666" : (c ? c.color : C.line)}`,
+                  opacity: active ? 1 : 0.78,
+                }}>
+                <span style={{ fontSize: 11, color: "#5c6380", fontWeight: 700, minWidth: 24 }}>#{i + 1}</span>
+                {!isStage && (
+                  <span style={{ width: 38, height: 38, borderRadius: 10, display: "grid", placeItems: "center", fontSize: 19, background: C.card2, border: `1px solid ${c ? c.color + "55" : C.line}`, flexShrink: 0 }}>
+                    {c && c.avatar}
+                  </span>
+                )}
+                <div style={{ minWidth: 0, flex: 1 }}>
+                  {isStage ? (
+                    <div style={{ fontSize: 13, fontStyle: "italic", color: "#8a91ad" }}>[ {l.text} ]</div>
+                  ) : (
+                    <>
+                      <div style={{ display: "flex", alignItems: "center", gap: 8, flexWrap: "wrap", marginBottom: 3 }}>
+                        <span style={{ fontWeight: 800, fontSize: 13.5 }}>{l.characterName}</span>
+                        {l.emotion && <span style={{ fontSize: 10, fontWeight: 700, color: C.amber, background: "#2a2210", borderRadius: 6, padding: "2px 8px" }}>{l.emotion}</span>}
+                      </div>
+                      <div style={{ fontSize: 13.5, fontStyle: l.isNarration ? "italic" : "normal", color: active ? C.ink : (l.isNarration ? "#98a0bd" : "#aeb4c9"), lineHeight: 1.5, overflow: "hidden", textOverflow: "ellipsis", display: "-webkit-box", WebkitLineClamp: 2, WebkitBoxOrient: "vertical" }}>
+                        {l.text}
+                      </div>
+                    </>
+                  )}
+                </div>
+                {!isStage && (
+                  <button onClick={(e) => { e.stopPropagation(); playOne(i); }} aria-label={`Play line ${i + 1}`}
+                    style={{ background: "none", border: "none", color: active && playing ? C.blue : "#5c6380", fontSize: 16, cursor: "pointer", flexShrink: 0 }}>
+                    {active && playing ? "❚❚" : "▶"}
+                  </button>
+                )}
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </main>
+  );
+}
+
+/* ---------------- shared styles ---------------- */
+const inputStyle = {
+  width: "100%", background: "#0a0d18", color: C.ink, border: `1px solid ${C.line}`,
+  borderRadius: 10, padding: "10px 12px", fontSize: 13.5,
+};
+const primaryBtn = {
+  border: "none", cursor: "pointer", color: "#fff", fontWeight: 700, fontSize: 14,
+  borderRadius: 12, padding: "12px 22px", background: C.blue,
+};
+const ghostBtn = {
+  background: "transparent", color: C.ink, border: `1px solid ${C.line}`, borderRadius: 10,
+  padding: "9px 14px", fontSize: 13, cursor: "pointer",
+};
+const smallLabel = { fontSize: 10.5, letterSpacing: 1.4, fontWeight: 700, color: C.dim, marginBottom: 6 };
+const roundBtn = {
+  width: 42, height: 42, borderRadius: "50%", background: C.card2, border: `1px solid ${C.line}`,
+  color: C.ink, fontSize: 15, cursor: "pointer",
+};
+
+ReactDOM.createRoot(document.getElementById("root")).render(<App />);
+</script>
+</body>
+</html>
